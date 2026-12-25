@@ -1,0 +1,113 @@
+name: Build davinci Android boot image
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - ".github/workflows/build-davinci.yml"
+      - "scripts/build-davinci.sh"
+      - "scripts/build-refind.sh"
+      - "scripts/integrate-refind.py"
+      - "scripts/validate-boot-image.py"
+      - "refind.conf"
+      - "patches/refind-davinci-theme-and-power.patch"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout build scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      # Keep the firmware source and all submodule revisions pinned to the
+      # davinci-specific fork; do not silently use a moving upstream branch.
+      - name: Checkout pinned davinci EDK2 source
+        uses: actions/checkout@v4
+        with:
+          repository: hiratazx-playground/edk2-msm-sm7150-davinci
+          ref: 5c81c678e5f8e115e5490ed42778b4b1bf57ad37
+          path: edk2
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Install EDK2 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential uuid-dev clang llvm iasl nasm \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            libc6-dev-arm64-cross abootimg \
+            python3 python3-distutils python3-pil python3-git gettext \
+            file zip unzip mtools dosfstools
+
+      - name: Build AA64 rEFInd for firmware embedding
+        run: bash ./scripts/build-refind.sh
+
+      - name: Embed rEFInd in the davinci firmware volume
+        run: |
+          test -s dist/refind_aa64.efi
+          python3 ./scripts/integrate-refind.py \
+            "$GITHUB_WORKSPACE/edk2" "$GITHUB_WORKSPACE/dist/refind_aa64.efi"
+
+      - name: Build and validate davinci boot image
+        run: |
+          set -o pipefail
+          REFIND_EFI="$GITHUB_WORKSPACE/dist/refind_aa64.efi" \
+            bash ./scripts/build-davinci.sh "$GITHUB_WORKSPACE/edk2" 2>&1 | tee davinci-build.log
+
+      - name: Report davinci build failure
+        if: failure()
+        run: |
+          {
+            echo '### davinci build failure tail'
+            echo '```text'
+            tail -n 100 davinci-build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo '::error title=davinci build failure::Relevant build errors follow'
+          {
+            grep -i -E 'error|failed|fatal|assert|genfv|build ended|exit code|stop' davinci-build.log || true
+            tail -n 5 davinci-build.log
+          } | tail -n 12 | while IFS= read -r line; do
+            line="${line//'%'/%25}"
+            line="${line//$'\r'/%0D}"
+            printf '::error::%s\n' "$line"
+          done
+
+      - name: Verify artifact hashes and required files
+        run: |
+          set -euo pipefail
+          test -s dist/davinci/boot-davinci.img
+          test -s dist/davinci/DAVINCI_UEFI.fd
+          test -s dist/davinci/BootShim.bin
+          test -s dist/davinci/davinci.dtb
+          test -s dist/davinci/refind_aa64.efi
+          test -s dist/davinci/refind.conf
+          cmp dist/refind_aa64.efi dist/davinci/refind_aa64.efi
+          (cd dist/davinci && sha256sum -c SHA256SUMS)
+          file dist/davinci/boot-davinci.img dist/davinci/DAVINCI_UEFI.fd \
+            dist/davinci/refind_aa64.efi
+
+      - name: Upload RAM-boot candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: davinci-boot-image
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/davinci/boot-davinci.img
+            dist/davinci/DAVINCI_UEFI.fd
+            dist/davinci/BootShim.bin
+            dist/davinci/davinci.dtb
+            dist/davinci/refind_aa64.efi
+            dist/davinci/refind.conf
+            dist/davinci/SHA256SUMS
+            dist/davinci/BUILD-INFO.txt

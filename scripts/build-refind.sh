@@ -82,6 +82,17 @@ grep -q "REFIND_VERSION L\"${REFIND_VERSION}\"" "$REFIND_DIR/include/version.h" 
     exit 1
 }
 
+# Apply the repository-owned davinci changes to the pristine pinned source.
+# Keeping this as a patch makes the input provenance and rebuild reproducible.
+REFIND_PATCH="$WORKDIR/patches/refind-davinci-theme-and-power.patch"
+if [ ! -s "$REFIND_PATCH" ]; then
+    echo "ERROR: required rEFInd patch is missing: $REFIND_PATCH" >&2
+    exit 1
+fi
+echo "==> Applying davinci rEFInd theme and Power-key patch"
+git -C "$REFIND_DIR" apply --check "$REFIND_PATCH"
+git -C "$REFIND_DIR" apply "$REFIND_PATCH"
+
 # ---- 3. Build rEFInd and its libraries ------------------------------------
 # Do not use the top-level gnuefi target: it also builds gptsync and filesystem
 # drivers, which are not needed for the initial davinci boot-menu artifact.

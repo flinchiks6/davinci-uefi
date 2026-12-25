@@ -58,6 +58,16 @@ Artifact: **`refind-davinci-aa64`**. Извлекайте ZIP в корень ES
 [Actions](https://github.com/flinchiks6/davinci-uefi/actions) ·
 [Подробный план](PLAN.md)
 
+### Меню и кнопка Power
+
+Патч `patches/refind-davinci-theme-and-power.patch` применяется к pinned-
+исходникам rEFInd при каждой CI-сборке. Он переводит vendor scan code Power
+(`EFI_SCAN_SUSPEND`, `0x0102`) в Enter и добавляет встроенные процедурные
+иконы, мягкое выделение и градиентный фон. Графика не требует каталога
+`icons` на ESP или во firmware volume; при отсутствии GOP/UGA остаётся
+текстовый fallback. В графическом главном меню кнопки громкости также
+переключают пункты линейно. Проверка на телефоне ещё не выполнена.
+
 ## 🗺️ Дорожная карта
 
 1. **Recon** — устройство, SoC, существующие порты и ограничения.

@@ -1,0 +1,694 @@
+diff --git a/refind/config.c b/refind/config.c
+--- a/refind/config.c
++++ b/refind/config.c
+@@ -552,10 +552,8 @@
+ 
+     if (!FileExists(SelfDir, FileName)) {
+         Print(L"Configuration file '%s' missing!\n", FileName);
+-        if (!FileExists(SelfDir, L"icons")) {
+-            Print(L"Icons directory doesn't exist; setting textonly = TRUE!\n");
+-            GlobalConfig.TextOnly = TRUE;
+-        }
++        // The davinci build provides procedural graphics fallback assets, so
++        // an icons directory is not required to use the graphical menu.
+         return;
+     }
+ 
+@@ -865,10 +863,8 @@
+ 
+     SetLinuxMatchPatterns(GlobalConfig.LinuxPrefixes);
+ 
+-    if (!FileExists(SelfDir, L"icons") && !FileExists(SelfDir, GlobalConfig.IconsDir)) {
+-        Print(L"Icons directory doesn't exist; setting textonly = TRUE!\n");
+-        GlobalConfig.TextOnly = TRUE;
+-    }
++    // Keep textonly as an explicit user choice.  The built-in davinci theme
++    // does not depend on external icon files being present on the ESP/FV.
+ } /* VOID ReadConfig() */
+ 
+ static VOID AddSubmenu(LOADER_ENTRY *Entry, REFIT_FILE *File, REFIT_VOLUME *Volume, CHAR16 *Title) {
+diff --git a/refind/screen.c b/refind/screen.c
+--- a/refind/screen.c
++++ b/refind/screen.c
+@@ -65,7 +65,6 @@
+ #include "log.h"
+ #include "../include/refit_call_wrapper.h"
+ 
+-#include "../include/egemb_refind_banner.h"
+ 
+ // Console defines and variables
+ 
+@@ -116,6 +115,7 @@
+     } else {
+         LOG(2, LOG_LINE_NORMAL, L"No graphics mode detected; setting text mode");
+         AllowGraphicsMode = FALSE;
++        GlobalConfig.TextOnly = TRUE;      // text fallback for consoles without GOP/UGA
+         egSetTextMode(GlobalConfig.RequestedTextMode);
+         egSetGraphicsModeEnabled(FALSE);   // just to be sure we are in text mode
+     }
+@@ -432,57 +432,90 @@
+         BltClearScreen(TRUE);
+ }
+ 
++static VOID DrawMinimalGradient(VOID)
++{
++    EG_IMAGE *Gradient;
++    UINTN x, y;
++
++    if (!AllowGraphicsMode || UGAWidth == 0 || UGAHeight == 0)
++        return;
++
++    // Keep all theme data in the EFI application.  This is important for the
++    // firmware-volume launch, where there is no ESP directory to load assets
++    // from.  Integer arithmetic avoids floating-point runtime dependencies.
++    Gradient = egCreateImage(UGAWidth, UGAHeight, FALSE);
++    if (Gradient == NULL) {
++        egClearScreen(&DarkBackgroundPixel);
++        return;
++    }
++
++    for (y = 0; y < UGAHeight; y++) {
++        UINTN ty = (y * 255) / ((UGAHeight > 1) ? UGAHeight - 1 : 1);
++        for (x = 0; x < UGAWidth; x++) {
++            UINTN tx = (x * 255) / ((UGAWidth > 1) ? UGAWidth - 1 : 1);
++            UINTN diagonal = (tx + ty) / 2;
++            UINTN glow = (tx * (255 - ty)) / 255;
++            EG_PIXEL *Pixel = &Gradient->PixelData[y * UGAWidth + x];
++
++            // Midnight navy -> violet, with a restrained blue/teal glow in
++            // the upper-right corner.  Values are deliberately dark enough
++            // for libeg's automatic light-font selection.
++            Pixel->r = 8 + ((diagonal * 38) >> 8) + ((glow * 8) >> 8);
++            Pixel->g = 14 + ((diagonal * 22) >> 8) + ((glow * 42) >> 8);
++            Pixel->b = 34 + ((diagonal * 92) >> 8) + ((glow * 30) >> 8);
++            Pixel->a = 0;
++        }
++    }
++
++    MenuBackgroundPixel = Gradient->PixelData[0];
++    GlobalConfig.BannerBottomEdge = 0;
++    egDrawImage(Gradient, 0, 0);
++    egFreeImage(Gradient);
++} // static VOID DrawMinimalGradient()
++
+ VOID BltClearScreen(BOOLEAN ShowBanner)
+ {
+     static EG_IMAGE *Banner = NULL;
+     EG_IMAGE *NewBanner = NULL;
+     INTN BannerPosX, BannerPosY;
+-    EG_PIXEL Black = { 0x0, 0x0, 0x0, 0 };
+-
+-    if (ShowBanner && !(GlobalConfig.HideUIFlags & HIDEUI_FLAG_BANNER)) {
+-        // load banner on first call
+-        if (Banner == NULL) {
+-            if (GlobalConfig.BannerFileName)
+-                Banner = egLoadImage(SelfDir, GlobalConfig.BannerFileName, FALSE);
+-            if (Banner == NULL)
+-                Banner = egPrepareEmbeddedImage(&egemb_refind_banner, FALSE);
++    BOOLEAN UseBanner;
++
++    UseBanner = ShowBanner && !(GlobalConfig.HideUIFlags & HIDEUI_FLAG_BANNER) &&
++                (GlobalConfig.BannerFileName != NULL);
++
++    if (UseBanner) {
++        if (Banner == NULL)
++            Banner = egLoadImage(SelfDir, GlobalConfig.BannerFileName, FALSE);
++
++        if (Banner != NULL) {
++            if (GlobalConfig.BannerScale == BANNER_FILLSCREEN) {
++                if ((Banner->Height != UGAHeight) || (Banner->Width != UGAWidth))
++                    NewBanner = egScaleImage(Banner, UGAWidth, UGAHeight);
++            } else if ((Banner->Width > UGAWidth) || (Banner->Height > UGAHeight)) {
++                NewBanner = egCropImage(Banner, 0, 0,
++                                        (Banner->Width > UGAWidth) ? UGAWidth : Banner->Width,
++                                        (Banner->Height > UGAHeight) ? UGAHeight : Banner->Height);
++            }
++            if (NewBanner != NULL) {
++                egFreeImage(Banner);
++                Banner = NewBanner;
++            }
++            MenuBackgroundPixel = Banner->PixelData[0];
+         }
+-
+-        if (Banner) {
+-           if (GlobalConfig.BannerScale == BANNER_FILLSCREEN) {
+-              if ((Banner->Height != UGAHeight) || (Banner->Width != UGAWidth)) {
+-                 NewBanner = egScaleImage(Banner, UGAWidth, UGAHeight);
+-              } // if
+-           } else if ((Banner->Width > UGAWidth) || (Banner->Height > UGAHeight)) {
+-              NewBanner = egCropImage(Banner, 0, 0, (Banner->Width > UGAWidth) ? UGAWidth : Banner->Width,
+-                                      (Banner->Height > UGAHeight) ? UGAHeight : Banner->Height);
+-           } // if/elseif
+-           if (NewBanner) {
+-              egFreeImage(Banner);
+-              Banner = NewBanner;
+-           }
+-           MenuBackgroundPixel = Banner->PixelData[0];
+-        } // if Banner exists
+-
+-        // clear and draw banner
++    }
++
++    if (UseBanner && Banner != NULL) {
++        egClearScreen(&MenuBackgroundPixel);
++        BannerPosX = (Banner->Width < UGAWidth) ? ((UGAWidth - Banner->Width) / 2) : 0;
++        BannerPosY = (INTN)(ComputeRow0PosY() / 2) - (INTN)Banner->Height;
++        if (BannerPosY < 0)
++            BannerPosY = 0;
++        GlobalConfig.BannerBottomEdge = BannerPosY + Banner->Height;
+         if (GlobalConfig.ScreensaverTime != -1)
+-           egClearScreen(&MenuBackgroundPixel);
+-        else
+-           egClearScreen(&Black);
+-
+-        if (Banner != NULL) {
+-            BannerPosX = (Banner->Width < UGAWidth) ? ((UGAWidth - Banner->Width) / 2) : 0;
+-            BannerPosY = (INTN) (ComputeRow0PosY() / 2) - (INTN) Banner->Height;
+-            if (BannerPosY < 0)
+-               BannerPosY = 0;
+-            GlobalConfig.BannerBottomEdge = BannerPosY + Banner->Height;
+-            if (GlobalConfig.ScreensaverTime != -1)
+-               BltImage(Banner, (UINTN) BannerPosX, (UINTN) BannerPosY);
+-        }
+-
+-    } else { // not showing banner
+-        // clear to menu background color
+-        egClearScreen(&MenuBackgroundPixel);
++            BltImage(Banner, (UINTN)BannerPosX, (UINTN)BannerPosY);
++    } else {
++        // No external banner is needed for the minimalist davinci theme.
++        DrawMinimalGradient();
+     }
+ 
+     GraphicsScreenDirty = FALSE;
+diff --git a/refind/menu.c b/refind/menu.c
+--- a/refind/menu.c
++++ b/refind/menu.c
+@@ -97,10 +97,23 @@
+ #define TILE_YSPACING (16)
+ 
+ static EG_IMAGE *SelectionImages[2] = { NULL, NULL };
+-static EG_PIXEL SelectionBackgroundPixel = { 0xff, 0xff, 0xff, 0 };
++static EG_PIXEL SelectionBackgroundPixel = { 0xd8, 0xb0, 0x90, 0 };
+ 
+ EFI_EVENT* WaitList = NULL;
+ UINTN WaitListLength = 0;
++
++// Qualcomm's davinci ButtonsDxe reports the hardware Power key as
++// EFI_SCAN_SUSPEND (0x0102), not as a Unicode carriage return.  rEFInd's
++// normal Enter handling is Unicode-based, so normalize that one vendor code
++// at the console boundary instead of changing the firmware driver.
++#define DAVINCI_SCAN_SUSPEND 0x0102
++static VOID NormalizeDavinciPowerKey(EFI_INPUT_KEY *Key)
++{
++    if (Key->ScanCode == DAVINCI_SCAN_SUSPEND) {
++        Key->ScanCode = 0;
++        Key->UnicodeChar = CHAR_CARRIAGE_RETURN;
++    }
++}
+ 
+ // Pointer variables
+ BOOLEAN PointerEnabled = FALSE;
+@@ -116,44 +129,74 @@
+ // Graphics helper functions
+ //
+ 
++static EG_IMAGE *CreateMinimalSelectionImage(UINTN Size)
++{
++    EG_IMAGE *Image;
++    EG_PIXEL Clear = { 0, 0, 0, 0 };
++    UINTN x, y, Margin, Radius;
++
++    if (Size < 8)
++        return NULL;
++    Image = egCreateImage(Size, Size, TRUE);
++    if (Image == NULL)
++        return NULL;
++    egFillImage(Image, &Clear);
++
++    Margin = Size / 32;
++    if (Margin < 1)
++        Margin = 1;
++    Radius = Size / 6;
++    for (y = Margin; y < Size - Margin; y++) {
++        for (x = Margin; x < Size - Margin; x++) {
++            BOOLEAN Corner = FALSE;
++            INTN CornerX = 0, CornerY = 0;
++            EG_PIXEL *Pixel;
++
++            // Rounded rectangle with a soft lavender fill and a fine border.
++            if (x < Margin + Radius && y < Margin + Radius) {
++                Corner = TRUE; CornerX = Margin + Radius; CornerY = Margin + Radius;
++            } else if (x >= Size - Margin - Radius && y < Margin + Radius) {
++                Corner = TRUE; CornerX = Size - Margin - Radius - 1; CornerY = Margin + Radius;
++            } else if (x < Margin + Radius && y >= Size - Margin - Radius) {
++                Corner = TRUE; CornerX = Margin + Radius; CornerY = Size - Margin - Radius - 1;
++            } else if (x >= Size - Margin - Radius && y >= Size - Margin - Radius) {
++                Corner = TRUE; CornerX = Size - Margin - Radius - 1; CornerY = Size - Margin - Radius - 1;
++            }
++            if (Corner) {
++                INTN dx = (INTN)x - CornerX;
++                INTN dy = (INTN)y - CornerY;
++                if (dx * dx + dy * dy > (INTN)(Radius * Radius))
++                    continue;
++            }
++
++            Pixel = &Image->PixelData[y * Size + x];
++            Pixel->r = 105;
++            Pixel->g = 95;
++            Pixel->b = 190;
++            Pixel->a = 65 + (y * 45) / Size;
++            if (x < Margin + 1 || x >= Size - Margin - 1 ||
++                y < Margin + 1 || y >= Size - Margin - 1) {
++                Pixel->r = 180;
++                Pixel->g = 170;
++                Pixel->b = 255;
++                Pixel->a = 145;
++            }
++        }
++    }
++    return Image;
++} // static EG_IMAGE *CreateMinimalSelectionImage()
++
+ static VOID InitSelection(VOID)
+ {
+-    EG_IMAGE    *TempSmallImage = NULL, *TempBigImage = NULL;
+-    BOOLEAN     LoadedSmallImage = FALSE;
+-
+     if (!AllowGraphicsMode)
+         return;
+     if (SelectionImages[0] != NULL)
+         return;
+ 
+-    // load small selection image
+-    if (GlobalConfig.SelectionSmallFileName != NULL) {
+-        TempSmallImage = egLoadImage(SelfDir, GlobalConfig.SelectionSmallFileName, TRUE);
+-    }
+-    if (TempSmallImage == NULL)
+-        TempSmallImage = egPrepareEmbeddedImage(&egemb_back_selected_small, TRUE);
+-    else
+-        LoadedSmallImage = TRUE;
+-    SelectionImages[1] = egScaleImage(TempSmallImage, TileSizes[1], TileSizes[1]);
+-
+-    // load big selection image
+-    if (GlobalConfig.SelectionBigFileName != NULL) {
+-        TempBigImage = egLoadImage(SelfDir, GlobalConfig.SelectionBigFileName, TRUE);
+-    }
+-    if (TempBigImage == NULL) {
+-        if (LoadedSmallImage) {
+-            // calculate big selection image from small one
+-            TempBigImage = egCopyImage(TempSmallImage);
+-        } else {
+-            TempBigImage = egPrepareEmbeddedImage(&egemb_back_selected_big, TRUE);
+-        }
+-    }
+-    SelectionImages[0] = egScaleImage(TempBigImage, TileSizes[0], TileSizes[0]);
+-
+-    if (TempSmallImage)
+-        egFreeImage(TempSmallImage);
+-    if (TempBigImage)
+-        egFreeImage(TempBigImage);
++    // Do not depend on the stock white selection artwork or on an icons
++    // directory.  These images are generated in memory for both FV and ESP.
++    SelectionImages[0] = CreateMinimalSelectionImage(TileSizes[0]);
++    SelectionImages[1] = CreateMinimalSelectionImage(TileSizes[1]);
+ } // VOID InitSelection()
+ 
+ //
+@@ -420,6 +463,7 @@
+     if (Screen->TimeoutSeconds == -1) {
+         Status = refit_call2_wrapper(ST->ConIn->ReadKeyStroke, ST->ConIn, &key);
+         if (Status == EFI_SUCCESS) {
++            NormalizeDavinciPowerKey(&key);
+             KeyAsString[0] = key.UnicodeChar;
+             KeyAsString[1] = 0;
+             ShortcutEntry = FindMenuShortcutEntry(Screen, KeyAsString);
+@@ -454,6 +498,7 @@
+         if (WaitForRelease) {
+             Status = refit_call2_wrapper(ST->ConIn->ReadKeyStroke, ST->ConIn, &key);
+             if (Status == EFI_SUCCESS) {
++                NormalizeDavinciPowerKey(&key);
+                 // reset, because otherwise the buffer gets queued with keystrokes
+                 refit_call2_wrapper(ST->ConIn->Reset, ST->ConIn, FALSE);
+                 refit_call1_wrapper(BS->Stall, 100000);
+@@ -481,6 +526,7 @@
+         Status = refit_call2_wrapper(ST->ConIn->ReadKeyStroke, ST->ConIn, &key);
+ 
+         if (Status == EFI_SUCCESS) {
++            NormalizeDavinciPowerKey(&key);
+             PointerActive = FALSE;
+             DrawSelection = TRUE;
+             TimeSinceKeystroke = 0;
+@@ -542,13 +588,19 @@
+             LOG(3, LOG_LINE_NORMAL, L"Processing keystroke (ScanCode = %d)....", key.ScanCode);
+             switch (key.ScanCode) {
+                 case SCAN_UP:
+-                    UpdateScroll(&State, SCROLL_LINE_UP);
++                    // Volume keys arrive as SCAN_UP/SCAN_DOWN. In the icon
++                    // main menu, use linear entry navigation: a menu containing
++                    // only row-1 tools otherwise has no row to move between.
++                    UpdateScroll(&State, (StyleFunc == MainMenuStyle) ?
++                                 SCROLL_LINE_LEFT : SCROLL_LINE_UP);
+                     break;
+                 case SCAN_LEFT:
+                     UpdateScroll(&State, SCROLL_LINE_LEFT);
+                     break;
+                 case SCAN_DOWN:
+-                    UpdateScroll(&State, SCROLL_LINE_DOWN);
++                    // Volume-down uses the same linear navigation as above.
++                    UpdateScroll(&State, (StyleFunc == MainMenuStyle) ?
++                                 SCROLL_LINE_RIGHT : SCROLL_LINE_DOWN);
+                     break;
+                 case SCAN_RIGHT:
+                     UpdateScroll(&State, SCROLL_LINE_RIGHT);
+@@ -1077,6 +1129,9 @@
+ static VOID DrawMainMenuEntry(REFIT_MENU_ENTRY *Entry, BOOLEAN selected, UINTN XPos, UINTN YPos)
+ {
+     EG_IMAGE *Background;
++
++    if (SelectionImages[Entry->Row] == NULL)
++        return;
+ 
+     // if using pointer, don't draw selection image when not hovering
+     if (selected && DrawSelection) {
+diff --git a/refind/line_edit.c b/refind/line_edit.c
+--- a/refind/line_edit.c
++++ b/refind/line_edit.c
+@@ -100,6 +100,12 @@
+         if (EFI_ERROR(err))
+             continue;
+ 
++        // davinci ButtonsDxe emits EFI_SCAN_SUSPEND for Power.
++        if (key.ScanCode == 0x0102) {
++            key.ScanCode = 0;
++            key.UnicodeChar = CHAR_CARRIAGE_RETURN;
++        }
++
+         switch (key.ScanCode) {
+         case SCAN_ESC:
+             exit = TRUE;
+diff --git a/refind/icns.c b/refind/icns.c
+--- a/refind/icns.c
++++ b/refind/icns.c
+@@ -79,6 +79,230 @@
+    { NULL, L"mouse", ICON_SIZE_MOUSE }
+ };
+ 
++// Procedural, asset-free icons used when an ESP icons directory is absent.
++// They are intentionally simple line glyphs on a translucent disk so the
++// firmware-volume menu has the same visual language as the ESP menu.
++static VOID MinimalSetPixel(EG_IMAGE *Image, INTN X, INTN Y,
++                            UINT8 R, UINT8 G, UINT8 B, UINT8 A)
++{
++    EG_PIXEL *Pixel;
++
++    if (Image == NULL || X < 0 || Y < 0 ||
++        (UINTN)X >= Image->Width || (UINTN)Y >= Image->Height)
++        return;
++    Pixel = &Image->PixelData[(UINTN)Y * Image->Width + (UINTN)X];
++    Pixel->r = R;
++    Pixel->g = G;
++    Pixel->b = B;
++    Pixel->a = A;
++}
++
++static VOID MinimalLine(EG_IMAGE *Image, INTN X0, INTN Y0, INTN X1, INTN Y1,
++                        UINTN Thickness, UINT8 R, UINT8 G, UINT8 B, UINT8 A)
++{
++    INTN Dx = X1 - X0, Dy = Y1 - Y0;
++    INTN Steps = (Dx < 0 ? -Dx : Dx) > (Dy < 0 ? -Dy : Dy) ?
++                 (Dx < 0 ? -Dx : Dx) : (Dy < 0 ? -Dy : Dy);
++    INTN i, Offset;
++
++    if (Thickness == 0)
++        Thickness = 1;
++    if (Steps == 0) {
++        MinimalSetPixel(Image, X0, Y0, R, G, B, A);
++        return;
++    }
++    for (i = 0; i <= Steps; i++) {
++        INTN X = X0 + (Dx * i) / Steps;
++        INTN Y = Y0 + (Dy * i) / Steps;
++        for (Offset = -(INTN)(Thickness / 2); Offset <= (INTN)(Thickness / 2); Offset++)
++            MinimalSetPixel(Image, X + Offset, Y + Offset, R, G, B, A);
++    }
++}
++
++static VOID MinimalDisk(EG_IMAGE *Image, INTN CX, INTN CY, INTN Radius,
++                        UINT8 R, UINT8 G, UINT8 B, UINT8 A)
++{
++    INTN X, Y, RadiusSquared = Radius * Radius;
++
++    for (Y = CY - Radius; Y <= CY + Radius; Y++) {
++        for (X = CX - Radius; X <= CX + Radius; X++) {
++            INTN Dx = X - CX, Dy = Y - CY;
++            if (Dx * Dx + Dy * Dy <= RadiusSquared)
++                MinimalSetPixel(Image, X, Y, R, G, B, A);
++        }
++    }
++}
++
++static VOID MinimalRing(EG_IMAGE *Image, INTN CX, INTN CY, INTN Radius,
++                        UINTN Thickness, UINT8 R, UINT8 G, UINT8 B, UINT8 A)
++{
++    INTN X, Y, Inner, Outer, InnerSquared, OuterSquared;
++
++    if (Thickness == 0)
++        Thickness = 1;
++    Inner = Radius - (INTN)Thickness;
++    Outer = Radius + (INTN)Thickness;
++    InnerSquared = Inner > 0 ? Inner * Inner : 0;
++    OuterSquared = Outer * Outer;
++    for (Y = CY - Outer; Y <= CY + Outer; Y++) {
++        for (X = CX - Outer; X <= CX + Outer; X++) {
++            INTN Dx = X - CX, Dy = Y - CY;
++            INTN Distance = Dx * Dx + Dy * Dy;
++            if (Distance >= InnerSquared && Distance <= OuterSquared)
++                MinimalSetPixel(Image, X, Y, R, G, B, A);
++        }
++    }
++}
++
++static VOID MinimalRect(EG_IMAGE *Image, INTN Left, INTN Top, INTN Right, INTN Bottom,
++                        UINTN Thickness, UINT8 R, UINT8 G, UINT8 B, UINT8 A)
++{
++    MinimalLine(Image, Left, Top, Right, Top, Thickness, R, G, B, A);
++    MinimalLine(Image, Right, Top, Right, Bottom, Thickness, R, G, B, A);
++    MinimalLine(Image, Right, Bottom, Left, Bottom, Thickness, R, G, B, A);
++    MinimalLine(Image, Left, Bottom, Left, Top, Thickness, R, G, B, A);
++}
++
++static EG_IMAGE *MinimalIcon(IN UINTN PixelSize, IN UINTN Id)
++{
++    EG_IMAGE *Image;
++    EG_PIXEL Clear = { 0, 0, 0, 0 };
++    INTN C, T, R;
++    UINT8 GlyphR = 225, GlyphG = 220, GlyphB = 255;
++
++    if (PixelSize < 8)
++        return NULL;
++    Image = egCreateImage(PixelSize, PixelSize, TRUE);
++    if (Image == NULL)
++        return NULL;
++    egFillImage(Image, &Clear);
++
++    C = (INTN)(PixelSize / 2);
++    T = (INTN)(PixelSize / 32);
++    if (T < 1)
++        T = 1;
++    R = (INTN)(PixelSize * 3 / 8);
++    MinimalDisk(Image, C, C, (INTN)(PixelSize * 2 / 5), 18, 24, 48, 65);
++
++    if (Id >= BUILTIN_ICON_TOOL_SHELL)
++        { GlyphR = 150; GlyphG = 225; GlyphB = 255; }
++    if (Id >= BUILTIN_ICON_VOL_INTERNAL)
++        { GlyphR = 160; GlyphG = 235; GlyphB = 210; }
++
++    switch (Id) {
++        case BUILTIN_ICON_FUNC_ABOUT:
++            MinimalRing(Image, C, C, R / 2, T, GlyphR, GlyphG, GlyphB, 235);
++            MinimalLine(Image, C, C - R / 5, C, C + R / 2, T, GlyphR, GlyphG, GlyphB, 235);
++            MinimalSetPixel(Image, C, C - R / 3, GlyphR, GlyphG, GlyphB, 235);
++            break;
++        case BUILTIN_ICON_FUNC_RESET:
++        case BUILTIN_ICON_FUNC_CSR_ROTATE:
++            MinimalRing(Image, C, C, R / 2, T, GlyphR, GlyphG, GlyphB, 235);
++            MinimalLine(Image, C - R / 3, C - R / 3, C + R / 3, C - R / 3,
++                        T, GlyphR, GlyphG, GlyphB, 235);
++            MinimalLine(Image, C + R / 3, C - R / 3, C + R / 3, C,
++                        T, GlyphR, GlyphG, GlyphB, 235);
++            break;
++        case BUILTIN_ICON_FUNC_SHUTDOWN:
++            MinimalRing(Image, C, C, R / 2, T, GlyphR, GlyphG, GlyphB, 235);
++            MinimalLine(Image, C, C - R / 2, C, C + R / 5,
++                        T, GlyphR, GlyphG, GlyphB, 245);
++            break;
++        case BUILTIN_ICON_FUNC_EXIT:
++            MinimalRect(Image, C - R / 2, C - R / 2, C + R / 5, C + R / 2,
++                        T, GlyphR, GlyphG, GlyphB, 225);
++            MinimalLine(Image, C - R / 5, C, C + R / 2, C, T, GlyphR, GlyphG, GlyphB, 245);
++            MinimalLine(Image, C + R / 2, C, C + R / 5, C - R / 4,
++                        T, GlyphR, GlyphG, GlyphB, 245);
++            MinimalLine(Image, C + R / 2, C, C + R / 5, C + R / 4,
++                        T, GlyphR, GlyphG, GlyphB, 245);
++            break;
++        case BUILTIN_ICON_FUNC_FIRMWARE:
++            MinimalLine(Image, C - R / 2, C - R / 3, C + R / 2, C - R / 3,
++                        T, GlyphR, GlyphG, GlyphB, 225);
++            MinimalLine(Image, C - R / 2, C, C + R / 2, C, T, GlyphR, GlyphG, GlyphB, 225);
++            MinimalLine(Image, C - R / 2, C + R / 3, C + R / 2, C + R / 3,
++                        T, GlyphR, GlyphG, GlyphB, 225);
++            MinimalSetPixel(Image, C - R / 5, C - R / 3, GlyphR, GlyphG, GlyphB, 255);
++            MinimalSetPixel(Image, C + R / 4, C, GlyphR, GlyphG, GlyphB, 255);
++            MinimalSetPixel(Image, C, C + R / 3, GlyphR, GlyphG, GlyphB, 255);
++            break;
++        case BUILTIN_ICON_FUNC_HIDDEN:
++            MinimalRing(Image, C, C, R / 2, T, GlyphR, GlyphG, GlyphB, 210);
++            MinimalLine(Image, C - R / 2, C + R / 2, C + R / 2, C - R / 2,
++                        T, GlyphR, GlyphG, GlyphB, 245);
++            break;
++        case BUILTIN_ICON_FUNC_INSTALL:
++            MinimalLine(Image, C, C - R / 2, C, C + R / 3,
++                        T, GlyphR, GlyphG, GlyphB, 235);
++            MinimalLine(Image, C, C + R / 3, C - R / 4, C,
++                        T, GlyphR, GlyphG, GlyphB, 235);
++            MinimalLine(Image, C, C + R / 3, C + R / 4, C,
++                        T, GlyphR, GlyphG, GlyphB, 235);
++            MinimalLine(Image, C - R / 2, C + R / 2, C + R / 2, C + R / 2,
++                        T, GlyphR, GlyphG, GlyphB, 235);
++            break;
++        case BUILTIN_ICON_FUNC_BOOTORDER:
++            MinimalLine(Image, C - R / 2, C - R / 3, C + R / 2, C - R / 3,
++                        T, GlyphR, GlyphG, GlyphB, 225);
++            MinimalLine(Image, C - R / 2, C, C + R / 2, C, T, GlyphR, GlyphG, GlyphB, 225);
++            MinimalLine(Image, C - R / 2, C + R / 3, C + R / 2, C + R / 3,
++                        T, GlyphR, GlyphG, GlyphB, 225);
++            break;
++        case BUILTIN_ICON_TOOL_SHELL:
++            MinimalLine(Image, C - R / 3, C - R / 3, C + R / 3, C,
++                        T, GlyphR, GlyphG, GlyphB, 240);
++            MinimalLine(Image, C + R / 3, C, C - R / 3, C + R / 3,
++                        T, GlyphR, GlyphG, GlyphB, 240);
++            MinimalLine(Image, C, C + R / 2, C + R / 2, C + R / 2,
++                        T, GlyphR, GlyphG, GlyphB, 240);
++            break;
++        case BUILTIN_ICON_TOOL_PART:
++        case BUILTIN_ICON_VOL_OPTICAL:
++            MinimalRing(Image, C, C, R / 2, T, GlyphR, GlyphG, GlyphB, 230);
++            MinimalRing(Image, C, C, R / 5, T, GlyphR, GlyphG, GlyphB, 230);
++            break;
++        case BUILTIN_ICON_VOL_INTERNAL:
++            MinimalRect(Image, C - R / 3, C - R / 2, C + R / 3, C + R / 2,
++                        T, GlyphR, GlyphG, GlyphB, 230);
++            MinimalLine(Image, C - R / 5, C - R / 3, C + R / 5, C - R / 3,
++                        T, GlyphR, GlyphG, GlyphB, 230);
++            break;
++        case BUILTIN_ICON_VOL_EXTERNAL:
++            MinimalRect(Image, C - R / 2, C - R / 3, C + R / 2, C + R / 3,
++                        T, GlyphR, GlyphG, GlyphB, 230);
++            MinimalSetPixel(Image, C + R / 3, C + R / 5, GlyphR, GlyphG, GlyphB, 245);
++            break;
++        case BUILTIN_ICON_VOL_NET:
++        case BUILTIN_ICON_TOOL_NETBOOT:
++            MinimalLine(Image, C - R / 2, C, C + R / 2, C, T, GlyphR, GlyphG, GlyphB, 230);
++            MinimalLine(Image, C, C - R / 2, C, C + R / 2, T, GlyphR, GlyphG, GlyphB, 230);
++            MinimalRing(Image, C, C, R / 3, T, GlyphR, GlyphG, GlyphB, 230);
++            break;
++        case BUILTIN_ICON_VOL_EFI:
++            MinimalRing(Image, C, C, R / 2, T, GlyphR, GlyphG, GlyphB, 230);
++            MinimalLine(Image, C - R / 3, C, C + R / 3, C, T, GlyphR, GlyphG, GlyphB, 230);
++            break;
++        case BUILTIN_ICON_MOUSE:
++            MinimalLine(Image, C - R / 3, C - R / 2, C + R / 3, C + R / 3,
++                        T, GlyphR, GlyphG, GlyphB, 240);
++            MinimalLine(Image, C + R / 3, C + R / 3, C - R / 3, C + R / 2,
++                        T, GlyphR, GlyphG, GlyphB, 240);
++            MinimalLine(Image, C - R / 3, C + R / 2, C - R / 3, C - R / 2,
++                        T, GlyphR, GlyphG, GlyphB, 240);
++            break;
++        default:
++            // A quiet generic glyph for tools without a purpose-built icon.
++            MinimalRing(Image, C, C, R / 2, T, GlyphR, GlyphG, GlyphB, 215);
++            MinimalLine(Image, C - R / 3, C, C + R / 3, C,
++                        T, GlyphR, GlyphG, GlyphB, 235);
++            MinimalLine(Image, C, C - R / 3, C, C + R / 3,
++                        T, GlyphR, GlyphG, GlyphB, 235);
++            break;
++    }
++    return Image;
++} // static EG_IMAGE *MinimalIcon()
++
+ EG_IMAGE * BuiltinIcon(IN UINTN Id)
+ {
+     if (Id >= BUILTIN_ICON_COUNT)
+@@ -87,7 +311,7 @@
+     if (BuiltinIconTable[Id].Image == NULL) {
+        BuiltinIconTable[Id].Image = egFindIcon(BuiltinIconTable[Id].FileName, GlobalConfig.IconSizes[BuiltinIconTable[Id].IconSize]);
+        if (BuiltinIconTable[Id].Image == NULL)
+-          BuiltinIconTable[Id].Image = DummyImage(GlobalConfig.IconSizes[BuiltinIconTable[Id].IconSize]);
++          BuiltinIconTable[Id].Image = MinimalIcon(GlobalConfig.IconSizes[BuiltinIconTable[Id].IconSize], Id);
+     } // if
+ 
+     return BuiltinIconTable[Id].Image;
+@@ -100,7 +324,7 @@
+ // Load an OS icon from among the comma-delimited list provided in OSIconName.
+ // Searches for icons with extensions in the ICON_EXTENSIONS list (via
+ // egFindIcon()).
+-// Returns image data. On failure, returns an ugly "dummy" icon.
++// Returns image data. On failure, returns the procedural fallback icon.
+ EG_IMAGE * LoadOSIcon(IN CHAR16 *OSIconName OPTIONAL, IN CHAR16 *FallbackIconName, BOOLEAN BootLogo)
+ {
+     EG_IMAGE        *Image = NULL;
+@@ -146,36 +370,7 @@
+ } /* EG_IMAGE * LoadOSIcon() */
+ 
+ 
+-static EG_PIXEL BlackPixel  = { 0x00, 0x00, 0x00, 0 };
+-//static EG_PIXEL YellowPixel = { 0x00, 0xff, 0xff, 0 };
+-
+ EG_IMAGE * DummyImage(IN UINTN PixelSize)
+ {
+-    EG_IMAGE        *Image;
+-    UINTN           x, y, LineOffset;
+-    CHAR8           *Ptr, *YPtr;
+-
+-    Image = egCreateFilledImage(PixelSize, PixelSize, TRUE, &BlackPixel);
+-
+-    LineOffset = PixelSize * 4;
+-
+-    YPtr = (CHAR8 *)Image->PixelData + ((PixelSize - 32) >> 1) * (LineOffset + 4);
+-    for (y = 0; y < 32; y++) {
+-        Ptr = YPtr;
+-        for (x = 0; x < 32; x++) {
+-            if (((x + y) % 12) < 6) {
+-                *Ptr++ = 0;
+-                *Ptr++ = 0;
+-                *Ptr++ = 0;
+-            } else {
+-                *Ptr++ = 0;
+-                *Ptr++ = 255;
+-                *Ptr++ = 255;
+-            }
+-            *Ptr++ = 144;
+-        }
+-        YPtr += LineOffset;
+-    }
+-
+-    return Image;
+-}
++    return MinimalIcon(PixelSize, BUILTIN_ICON_COUNT);
++}
+diff --git a/refind/main.c b/refind/main.c
+--- a/refind/main.c
++++ b/refind/main.c
+@@ -86,8 +86,8 @@
+ REFIT_MENU_ENTRY MenuEntryReturn   = { L"Return to Main Menu", TAG_RETURN, 1, 0, 0, NULL, NULL, NULL };
+ 
+ REFIT_MENU_SCREEN MainMenu       = { L"Main Menu", NULL, 0, NULL, 0, NULL, 0, L"Automatic boot",
+-                                     L"Use arrow keys to move cursor; Enter to boot;",
+-                                     L"Insert, Tab, or F2 for more options; Esc or Backspace to refresh" };
++                                     L"Arrows: navigate   Enter/Power: select",
++                                     L"Insert/F2: options   Esc: refresh" };
+ static REFIT_MENU_SCREEN AboutMenu      = { L"About", NULL, 0, NULL, 0, NULL, 0, NULL, L"Press Enter to return to main menu", L"" };
+ 
+ REFIT_CONFIG GlobalConfig = { /* TextOnly = */ FALSE,
