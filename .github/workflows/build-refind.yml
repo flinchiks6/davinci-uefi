@@ -1,0 +1,76 @@
+name: Build rEFInd (AArch64 / davinci)
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["*.md", "docs/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git file zip unzip \
+            mtools dosfstools \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            libc6-dev-arm64-cross
+
+      - name: Build and validate rEFInd (aarch64)
+        run: bash ./scripts/build-refind.sh
+
+      - name: Verify ESP package
+        run: |
+          if ! test -s dist/refind_aa64.efi; then
+            echo "::error::EFI artifact is missing or empty"
+            exit 1
+          fi
+          if ! unzip -t dist/refind-davinci-esp.zip; then
+            echo "::error::ESP ZIP integrity check failed"
+            exit 1
+          fi
+          for required_path in EFI/BOOT/BOOTAA64.EFI EFI/refind/refind_aa64.efi EFI/refind/refind.conf; do
+            if ! unzip -Z1 dist/refind-davinci-esp.zip | grep -Fx "$required_path" >/dev/null; then
+              echo "::error::ESP ZIP is missing $required_path"
+              unzip -Z1 dist/refind-davinci-esp.zip | head -20 | tr '\n' ' ' | sed 's/^/::error::ZIP entries: /'
+              exit 1
+            fi
+          done
+          if ! (cd dist && sha256sum -c SHA256SUMS); then
+            echo "::error::SHA256SUMS verification failed"
+            exit 1
+          fi
+          if ! mdir -i dist/esp.img ::/EFI/BOOT/BOOTAA64.EFI >/dev/null; then
+            echo "::error::FAT image is missing EFI/BOOT/BOOTAA64.EFI"
+            exit 1
+          fi
+          if ! mdir -i dist/esp.img ::/EFI/refind/refind.conf >/dev/null; then
+            echo "::error::FAT image is missing EFI/refind/refind.conf"
+            exit 1
+          fi
+          file dist/refind_aa64.efi
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: refind-davinci-aa64
+          if-no-files-found: error
+          path: |
+            dist/refind_aa64.efi
+            dist/refind-davinci-esp.zip
+            dist/esp.img
+            dist/refind.conf-sample
+            dist/SHA256SUMS
+            dist/LICENSE-rEFInd.txt
+            dist/COPYING-rEFInd.txt
