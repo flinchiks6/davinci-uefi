@@ -56,8 +56,19 @@ jobs:
 
       - name: Build and validate davinci boot image
         run: |
+          set -o pipefail
           REFIND_EFI="$GITHUB_WORKSPACE/dist/refind_aa64.efi" \
-            bash ./scripts/build-davinci.sh "$GITHUB_WORKSPACE/edk2"
+            bash ./scripts/build-davinci.sh "$GITHUB_WORKSPACE/edk2" 2>&1 | tee davinci-build.log
+
+      - name: Report davinci build failure
+        if: failure()
+        run: |
+          {
+            echo '### davinci build failure tail'
+            echo '```text'
+            tail -n 100 davinci-build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify artifact hashes and required files
         run: |
