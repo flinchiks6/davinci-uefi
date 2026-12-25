@@ -61,7 +61,7 @@
 - [x] Добавлена сборка GNU-EFI 3.0.18 и rEFInd 0.14.2 из pinned-коммитов.
 - [x] Добавлена валидация PE/COFF AA64 и EFI application.
 - [x] Добавлены ESP ZIP, FAT32-образ и SHA256SUMS.
-- [x] Actions run `51829705976` (commit `28d7af6`) прошёл успешно; artifact `refind-davinci-aa64` загружен в GitHub.
+- [x] Actions run `51829928253` (commit `86a9d97`) прошёл успешно; artifact `refind-davinci-aa64` загружен в GitHub.
 - [ ] Скачать artifact в GitHub UI и проверить rEFInd на davinci через `fastboot boot` после сборки EDK2.
 
 ## Открытые вопросы
