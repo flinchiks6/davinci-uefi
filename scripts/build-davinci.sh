@@ -8,6 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="${1:-$ROOT/build/davinci-edk2}"
 DIST="$ROOT/dist/davinci"
 EXPECTED_COMMIT="5c81c678e5f8e115e5490ed42778b4b1bf57ad37"
+REFIND_EFI="${REFIND_EFI:-}"
 
 if [[ ! -f "$SRC/build.sh" ]]; then
     echo "ERROR: davinci EDK2 source not found at $SRC" >&2
@@ -24,6 +25,14 @@ ACTUAL_COMMIT="$(git -C "$SRC" rev-parse HEAD)"
 if [[ "$ACTUAL_COMMIT" != "$EXPECTED_COMMIT" ]]; then
     echo "ERROR: expected pinned EDK2 commit $EXPECTED_COMMIT, got $ACTUAL_COMMIT" >&2
     exit 1
+fi
+
+if [[ -n "$REFIND_EFI" ]]; then
+    if [[ ! -s "$REFIND_EFI" ]]; then
+        echo "ERROR: REFIND_EFI is missing or empty: $REFIND_EFI" >&2
+        exit 1
+    fi
+    python3 "$ROOT/scripts/integrate-refind.py" "$SRC" "$REFIND_EFI"
 fi
 
 rm -rf "$DIST"
@@ -50,6 +59,15 @@ cp "$FD" "$DIST/DAVINCI_UEFI.fd"
 cp "$BOOTSHIM" "$DIST/BootShim.bin"
 cp "$DTB" "$DIST/davinci.dtb"
 
+REFIND_OUTPUT=""
+REFIND_CONF_OUTPUT=""
+if [[ -n "$REFIND_EFI" ]]; then
+    REFIND_OUTPUT="$DIST/refind_aa64.efi"
+    REFIND_CONF_OUTPUT="$DIST/refind.conf"
+    cp "$SRC/Platform/Xiaomi/sm7150/davinci-refind/refind_aa64.efi" "$REFIND_OUTPUT"
+    cp "$SRC/Platform/Xiaomi/sm7150/davinci-refind/refind.conf" "$REFIND_CONF_OUTPUT"
+fi
+
 python3 "$ROOT/scripts/validate-boot-image.py" "$BOOT_IMAGE" \
     --bootshim "$BOOTSHIM" --fd "$FD" --dtb "$DTB"
 
@@ -59,19 +77,28 @@ if [[ "$(stat -c %s "$FD")" -ne $((0x700000)) ]]; then
     echo "ERROR: unexpected davinci FD size: $(stat -c %s "$FD")" >&2
     exit 1
 fi
+REFIND_INFO="not embedded"
+if [[ -n "$REFIND_OUTPUT" ]]; then
+    REFIND_INFO="embedded AA64 rEFInd; select rEFInd in SimpleInit Boot Menu"
+fi
 cat > "$DIST/BUILD-INFO.txt" <<EOF
 Device: Xiaomi Mi 9T / Redmi K20 (davinci, SM7150)
 EDK2 source: https://github.com/hiratazx-playground/edk2-msm-sm7150-davinci
 EDK2 commit: $ACTUAL_COMMIT
 FD layout: base 0xCE000000, size 0x700000
+rEFInd: $REFIND_INFO
 Validation: Android header, gzip payload, exact BootShim + FD, exact davinci DTB, SHA-256.
 Hardware status: NOT tested on a phone.
 For a RAM-only test use: fastboot boot boot-davinci.img
 Do not use fastboot flash with this candidate; no partition or slot changes are authorized.
 EOF
+HASH_FILES=(boot-davinci.img DAVINCI_UEFI.fd BootShim.bin davinci.dtb BUILD-INFO.txt)
+if [[ -n "$REFIND_OUTPUT" ]]; then
+    HASH_FILES+=(refind_aa64.efi refind.conf)
+fi
 (
     cd "$DIST"
-    sha256sum boot-davinci.img DAVINCI_UEFI.fd BootShim.bin davinci.dtb BUILD-INFO.txt > SHA256SUMS
+    sha256sum "${HASH_FILES[@]}" > SHA256SUMS
     sha256sum -c SHA256SUMS
 )
 
