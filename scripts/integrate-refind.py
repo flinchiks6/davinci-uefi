@@ -27,11 +27,13 @@ REFIND_RELATIVE_PATH = "Platform/Xiaomi/sm7150/davinci-refind/refind_aa64.efi"
 REFIND_CONF_RELATIVE_PATH = "Platform/Xiaomi/sm7150/davinci-refind/refind.conf"
 FDF_MARKER = "// davinci rEFInd application (scripts/integrate-refind.py)"
 BOOT_MARKER = FDF_MARKER
-REFIND_CONF_CONTENT = """# Embedded davinci rEFInd configuration.
-# No Linux loader is invented; manual entries can be added later.
+REFIND_CONF_CONTENT = """# Embedded davinci rEFInd configuration for a firmware-volume launch.
+# The FV has no ESP icons directory, so use text mode and do not scan for
+# loaders that are not present. Exit returns to the SimpleInit menu.
 timeout 0
 scanfor manual
 textonly true
+showtools about,exit
 """
 
 
