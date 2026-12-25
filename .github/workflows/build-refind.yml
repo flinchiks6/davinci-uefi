@@ -1,0 +1,43 @@
+name: Build rEFInd (AArch64 / davinci)
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["*.md", "docs/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git curl file zip \
+            mtools dosfstools \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+
+      - name: Build and validate rEFInd (aarch64)
+        run: bash ./scripts/build-refind.sh
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: refind-davinci-aa64
+          if-no-files-found: error
+          path: |
+            dist/refind_aa64.efi
+            dist/refind-davinci-esp.zip
+            dist/esp.img
+            dist/refind.conf-sample
+            dist/SHA256SUMS
+            dist/LICENSE-rEFInd.txt
+            dist/COPYING-rEFInd.txt
