@@ -26,7 +26,16 @@ jobs:
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
       - name: Build and validate rEFInd (aarch64)
-        run: bash ./scripts/build-refind.sh
+        run: |
+          set +e
+          bash ./scripts/build-refind.sh > build-output.log 2>&1
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::Build failed with exit code $rc; last build log lines follow"
+            tail -40 build-output.log | sed -e 's/\r//g' -e 's/^/::error::/'
+            exit "$rc"
+          fi
+          cat build-output.log
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
