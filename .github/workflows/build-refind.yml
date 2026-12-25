@@ -32,12 +32,30 @@ jobs:
 
       - name: Verify ESP package
         run: |
-          test -s dist/refind_aa64.efi
-          unzip -t dist/refind-davinci-esp.zip
-          unzip -Z1 dist/refind-davinci-esp.zip | grep -E '^EFI/(BOOT/BOOTAA64.EFI|refind/refind_aa64.efi|refind/refind.conf)$'
-          (cd dist && sha256sum -c SHA256SUMS)
-          mdir -i dist/esp.img ::/EFI/BOOT/BOOTAA64.EFI >/dev/null
-          mdir -i dist/esp.img ::/EFI/refind/refind.conf >/dev/null
+          if ! test -s dist/refind_aa64.efi; then
+            echo "::error::EFI artifact is missing or empty"
+            exit 1
+          fi
+          if ! unzip -t dist/refind-davinci-esp.zip; then
+            echo "::error::ESP ZIP integrity check failed"
+            exit 1
+          fi
+          if ! unzip -Z1 dist/refind-davinci-esp.zip | grep -E '^EFI/(BOOT/BOOTAA64.EFI|refind/refind_aa64.efi|refind/refind.conf)$'; then
+            echo "::error::ESP ZIP is missing a required path"
+            exit 1
+          fi
+          if ! (cd dist && sha256sum -c SHA256SUMS); then
+            echo "::error::SHA256SUMS verification failed"
+            exit 1
+          fi
+          if ! mdir -i dist/esp.img ::/EFI/BOOT/BOOTAA64.EFI >/dev/null; then
+            echo "::error::FAT image is missing EFI/BOOT/BOOTAA64.EFI"
+            exit 1
+          fi
+          if ! mdir -i dist/esp.img ::/EFI/refind/refind.conf >/dev/null; then
+            echo "::error::FAT image is missing EFI/refind/refind.conf"
+            exit 1
+          fi
           file dist/refind_aa64.efi
 
       - name: Upload build artifacts
