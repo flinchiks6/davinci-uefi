@@ -17,8 +17,9 @@ DIST="$WORKDIR/dist"
 JOBS="$(nproc 2>/dev/null || echo 2)"
 
 for tool in git make file zip mkfs.vfat mcopy mmd mdir sha256sum \
-            aarch64-linux-gnu-gcc aarch64-linux-gnu-ld \
-            aarch64-linux-gnu-ar aarch64-linux-gnu-objcopy; do
+            aarch64-linux-gnu-gcc aarch64-linux-gnu-as aarch64-linux-gnu-ld \
+            aarch64-linux-gnu-ar aarch64-linux-gnu-ranlib \
+            aarch64-linux-gnu-objcopy aarch64-linux-gnu-objdump; do
     command -v "$tool" >/dev/null 2>&1 || {
         echo "ERROR: required tool not found: $tool" >&2
         exit 1
@@ -103,7 +104,8 @@ REFIND_MAKE_VARS=(
 )
 for component in libeg mok gzip EfiLib refind; do
     echo "    building $component"
-    make -C "$REFIND_DIR/$component" -j"$JOBS" "${REFIND_MAKE_VARS[@]}"
+    # Upstream's AA64 distribution build uses -j1; keep cross-builds serial.
+    make -C "$REFIND_DIR/$component" -j1 "${REFIND_MAKE_VARS[@]}"
 done
 
 REFIND_EFI="$REFIND_DIR/refind/refind_aa64.efi"
@@ -119,27 +121,51 @@ cp "$REFIND_EFI" "$DIST/refind_aa64.efi"
 # ---- 4. Assemble a ready-to-copy ESP tree ---------------------------------
 echo "==> Assembling ESP tree"
 ESP="$DIST/esp"
-mkdir -p "$ESP/EFI/BOOT" "$ESP/EFI/refind/icons" "$ESP/EFI/refind/drivers_aa64"
+mkdir -p "$ESP/EFI/BOOT" "$ESP/EFI/refind"
 cp "$REFIND_EFI" "$ESP/EFI/BOOT/BOOTAA64.EFI"
 cp "$REFIND_EFI" "$ESP/EFI/refind/refind_aa64.efi"
-cp -r "$REFIND_DIR/icons/." "$ESP/EFI/refind/icons/"
+
+CONF_SOURCE="$REFIND_DIR/refind.conf-sample"
 if [ -f "$WORKDIR/refind.conf" ]; then
-    cp "$WORKDIR/refind.conf" "$ESP/EFI/refind/refind.conf"
-else
-    cp "$REFIND_DIR/refind.conf-sample" "$ESP/EFI/refind/refind.conf"
+    CONF_SOURCE="$WORKDIR/refind.conf"
 fi
+
+# rEFInd looks for its configuration and icons next to the loaded binary.
+# Provide both the normal EFI/refind installation and the fallback EFI/BOOT
+# installation so either entry point has a usable menu.
+for target_dir in "$ESP/EFI/refind" "$ESP/EFI/BOOT"; do
+    mkdir -p "$target_dir/icons" "$target_dir/drivers_aa64"
+    cp -r "$REFIND_DIR/icons/." "$target_dir/icons/"
+    cp "$CONF_SOURCE" "$target_dir/refind.conf"
+    cp "$REFIND_DIR/refind.conf-sample" "$target_dir/refind.conf-sample"
+done
 cp "$REFIND_DIR/refind.conf-sample" "$DIST/refind.conf-sample"
 cp "$REFIND_DIR/LICENSE.txt" "$DIST/LICENSE-rEFInd.txt"
 cp "$REFIND_DIR/COPYING.txt" "$DIST/COPYING-rEFInd.txt"
 
-pushd "$DIST" >/dev/null
-zip -r -q refind-davinci-esp.zip esp
-popd >/dev/null
+# The ZIP root is the ESP root: extracting it yields EFI/BOOT and EFI/refind.
+(
+    cd "$ESP"
+    zip -r -q "$DIST/refind-davinci-esp.zip" EFI
+)
 
 # A small FAT32 image is convenient for testing with fastboot/USB tools.
 # 128 MiB is enough for rEFInd, icons, and a Linux kernel/initramfs.
-mkfs.vfat -C -F 32 -n REFIND "$DIST/esp.img" 131072 >/dev/null
-mcopy -s -i "$DIST/esp.img" "$ESP/EFI" "::/"
+ESP_IMG="$DIST/esp.img"
+mkfs.vfat -C -F 32 -n REFIND "$ESP_IMG" 131072 >/dev/null
+
+# Copy files individually. Some mtools releases have a recursive-mcopy
+# directory regression; explicit mmd/mcopy operations are deterministic.
+while IFS= read -r -d '' dir; do
+    rel="${dir#"$ESP"/}"
+    mmd -i "$ESP_IMG" "::/$rel" >/dev/null
+done < <(find "$ESP" -mindepth 1 -type d -print0)
+while IFS= read -r -d '' source_file; do
+    rel="${source_file#"$ESP"/}"
+    mcopy -i "$ESP_IMG" "$source_file" "::/$rel" >/dev/null
+done < <(find "$ESP" -type f -print0)
+mdir -i "$ESP_IMG" ::/EFI/BOOT/BOOTAA64.EFI >/dev/null
+mdir -i "$ESP_IMG" ::/EFI/refind/refind.conf >/dev/null
 
 (
     cd "$DIST"
