@@ -40,10 +40,13 @@ jobs:
             echo "::error::ESP ZIP integrity check failed"
             exit 1
           fi
-          if ! unzip -Z1 dist/refind-davinci-esp.zip | grep -E '^EFI/(BOOT/BOOTAA64.EFI|refind/refind_aa64.efi|refind/refind.conf)$'; then
-            echo "::error::ESP ZIP is missing a required path"
-            exit 1
-          fi
+          for required_path in EFI/BOOT/BOOTAA64.EFI EFI/refind/refind_aa64.efi EFI/refind/refind.conf; do
+            if ! unzip -Z1 dist/refind-davinci-esp.zip | grep -Fx "$required_path" >/dev/null; then
+              echo "::error::ESP ZIP is missing $required_path"
+              unzip -Z1 dist/refind-davinci-esp.zip | head -20 | tr '\n' ' ' | sed 's/^/::error::ZIP entries: /'
+              exit 1
+            fi
+          done
           if ! (cd dist && sha256sum -c SHA256SUMS); then
             echo "::error::SHA256SUMS verification failed"
             exit 1
