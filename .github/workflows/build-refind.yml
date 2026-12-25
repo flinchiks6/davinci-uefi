@@ -13,6 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -21,28 +22,23 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential git curl file zip \
+            build-essential git file zip unzip \
             mtools dosfstools \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             libc6-dev-arm64-cross
 
       - name: Build and validate rEFInd (aarch64)
+        run: bash ./scripts/build-refind.sh
+
+      - name: Verify ESP package
         run: |
-          set +e
-          bash ./scripts/build-refind.sh > build-output.log 2>&1
-          rc=$?
-          if [ "$rc" -ne 0 ]; then
-            echo "::error::Build failed with exit code $rc; error log lines follow"
-            grep -E -i 'error|fatal|no such|undefined|failed|not found|no rule' \
-              build-output.log | grep -v -- '-Werror' > /tmp/refind-error-lines || true
-            if [ -s /tmp/refind-error-lines ]; then
-              head -10 /tmp/refind-error-lines | sed -e 's/\r//g' -e 's/^/::error::/'
-            else
-              tail -10 build-output.log | sed -e 's/\r//g' -e 's/^/::error::/'
-            fi
-            exit "$rc"
-          fi
-          cat build-output.log
+          test -s dist/refind_aa64.efi
+          unzip -t dist/refind-davinci-esp.zip
+          unzip -Z1 dist/refind-davinci-esp.zip | grep -E '^EFI/(BOOT/BOOTAA64.EFI|refind/refind_aa64.efi|refind/refind.conf)$'
+          (cd dist && sha256sum -c SHA256SUMS)
+          mdir -i dist/esp.img ::/EFI/BOOT/BOOTAA64.EFI >/dev/null
+          mdir -i dist/esp.img ::/EFI/refind/refind.conf >/dev/null
+          file dist/refind_aa64.efi
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
