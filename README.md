@@ -18,6 +18,7 @@ Workflow: [.github/workflows/build-refind.yml](.github/workflows/build-refind.ym
 Запустить вручную можно через **Actions → Build rEFInd (AArch64 / davinci) → Run workflow**.
 Готовый ZIP artifact называется `refind-davinci-aa64`; извлекайте его содержимое
 в корень ESP (в ZIP уже лежит каталог `EFI`, отдельный `esp/` не нужен).
+Последняя подтверждённая сборка: [GitHub Actions run 51829705976](https://github.com/flinchiks6/davinci-uefi/actions/runs/51829705976).
 
 > Важно: это ещё не готовая прошивка для телефона. rEFInd — UEFI-приложение,
 > которое запускается поверх работающего EDK2/UEFI. Сначала нужно собрать и

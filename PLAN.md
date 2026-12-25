@@ -1,6 +1,6 @@
 # davinci-uefi — портирование UEFI (EDK2) + rEFInd на Xiaomi Mi 9T (davinci)
 
-> Статус: этап 0 завершён; идёт этап 4 CI-сборки rEFInd AA64. EDK2 для davinci ещё не собран; запись в storage телефона не выполняется.
+> Статус: CI-эксперимент rEFInd AA64 успешен; основной порт EDK2 для davinci ещё не собран. Запись в storage телефона не выполняется.
 
 ## Важное различие
 - **UEFI** здесь = порт **EDK2** (открытая реализация спецификации UEFI) под SoC телефона.
@@ -61,8 +61,8 @@
 - [x] Добавлена сборка GNU-EFI 3.0.18 и rEFInd 0.14.2 из pinned-коммитов.
 - [x] Добавлена валидация PE/COFF AA64 и EFI application.
 - [x] Добавлены ESP ZIP, FAT32-образ и SHA256SUMS.
-- [ ] Дождаться успешного запуска Actions и скачать артефакт.
-- [ ] Собрать EDK2 для davinci и проверить rEFInd через `fastboot boot`.
+- [x] Actions run `51829705976` (commit `28d7af6`) прошёл успешно; artifact `refind-davinci-aa64` загружен в GitHub.
+- [ ] Скачать artifact в GitHub UI и проверить rEFInd на davinci через `fastboot boot` после сборки EDK2.
 
 ## Открытые вопросы
 - [x] Итоговая цель: Linux × Android; Windows on ARM — поздний stretch goal.
