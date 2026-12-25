@@ -339,7 +339,29 @@ diff --git a/refind/menu.c b/refind/menu.c
              PointerActive = FALSE;
              DrawSelection = TRUE;
              TimeSinceKeystroke = 0;
-@@ -1077,6 +1123,9 @@
+@@ -542,13 +588,19 @@
+             LOG(3, LOG_LINE_NORMAL, L"Processing keystroke (ScanCode = %d)....", key.ScanCode);
+             switch (key.ScanCode) {
+                 case SCAN_UP:
+-                    UpdateScroll(&State, SCROLL_LINE_UP);
++                    // Volume keys arrive as SCAN_UP/SCAN_DOWN. In the icon
++                    // main menu, use linear entry navigation: a menu containing
++                    // only row-1 tools otherwise has no row to move between.
++                    UpdateScroll(&State, (StyleFunc == MainMenuStyle) ?
++                                 SCROLL_LINE_LEFT : SCROLL_LINE_UP);
+                     break;
+                 case SCAN_LEFT:
+                     UpdateScroll(&State, SCROLL_LINE_LEFT);
+                     break;
+                 case SCAN_DOWN:
+-                    UpdateScroll(&State, SCROLL_LINE_DOWN);
++                    // Volume-down uses the same linear navigation as above.
++                    UpdateScroll(&State, (StyleFunc == MainMenuStyle) ?
++                                 SCROLL_LINE_RIGHT : SCROLL_LINE_DOWN);
+                     break;
+                 case SCAN_RIGHT:
+                     UpdateScroll(&State, SCROLL_LINE_RIGHT);
+@@ -1077,6 +1129,9 @@
  static VOID DrawMainMenuEntry(REFIT_MENU_ENTRY *Entry, BOOLEAN selected, UINTN XPos, UINTN YPos)
  {
      EG_IMAGE *Background;
