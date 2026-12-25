@@ -23,7 +23,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential git curl file zip \
             mtools dosfstools \
-            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            libc6-dev-arm64-cross
 
       - name: Build and validate rEFInd (aarch64)
         run: |
