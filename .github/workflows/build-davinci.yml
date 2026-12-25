@@ -1,0 +1,72 @@
+name: Build davinci Android boot image
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - ".github/workflows/build-davinci.yml"
+      - "scripts/build-davinci.sh"
+      - "scripts/validate-boot-image.py"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout build scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      # Keep the firmware source and all submodule revisions pinned to the
+      # davinci-specific fork; do not silently use a moving upstream branch.
+      - name: Checkout pinned davinci EDK2 source
+        uses: actions/checkout@v4
+        with:
+          repository: hiratazx-playground/edk2-msm-sm7150-davinci
+          ref: 5c81c678e5f8e115e5490ed42778b4b1bf57ad37
+          path: edk2
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Install EDK2 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential uuid-dev clang llvm iasl nasm \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            libc6-dev-arm64-cross abootimg \
+            python3 python3-distutils python3-pil python3-git gettext \
+            file zip unzip
+
+      - name: Build and validate davinci boot image
+        run: bash ./scripts/build-davinci.sh "$GITHUB_WORKSPACE/edk2"
+
+      - name: Verify artifact hashes and required files
+        run: |
+          set -euo pipefail
+          test -s dist/davinci/boot-davinci.img
+          test -s dist/davinci/DAVINCI_UEFI.fd
+          test -s dist/davinci/BootShim.bin
+          test -s dist/davinci/davinci.dtb
+          (cd dist/davinci && sha256sum -c SHA256SUMS)
+          file dist/davinci/boot-davinci.img dist/davinci/DAVINCI_UEFI.fd
+
+      - name: Upload RAM-boot candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: davinci-boot-image
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/davinci/boot-davinci.img
+            dist/davinci/DAVINCI_UEFI.fd
+            dist/davinci/BootShim.bin
+            dist/davinci/davinci.dtb
+            dist/davinci/SHA256SUMS
+            dist/davinci/BUILD-INFO.txt
