@@ -69,8 +69,11 @@ jobs:
             tail -n 100 davinci-build.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          echo '::error title=davinci build failure::Last build output follows'
-          tail -n 60 davinci-build.log | while IFS= read -r line; do
+          echo '::error title=davinci build failure::Relevant build errors follow'
+          {
+            grep -i -E 'error|failed|fatal|assert|genfv|build ended|exit code|stop' davinci-build.log || true
+            tail -n 5 davinci-build.log
+          } | tail -n 12 | while IFS= read -r line; do
             line="${line//'%'/%25}"
             line="${line//$'\r'/%0D}"
             printf '::error::%s\n' "$line"
