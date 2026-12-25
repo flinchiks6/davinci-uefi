@@ -1,46 +1,78 @@
-# davinci-uefi
+<div align="center" style="padding: 32px 24px; border-radius: 28px; background: linear-gradient(135deg, rgba(99,102,241,.22), rgba(14,165,233,.12)); border: 1px solid rgba(255,255,255,.18); box-shadow: 0 18px 60px rgba(15,23,42,.18); backdrop-filter: blur(18px);">
 
-Экспериментальный порт UEFI (EDK2) и rEFInd для **Xiaomi Mi 9T / Redmi K20
-(codename `davinci`, Snapdragon 730 / SM7150)**.
+  <div style="display:inline-block; padding:14px; border-radius:24px; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.28); box-shadow:0 12px 35px rgba(15,23,42,.18); backdrop-filter:blur(20px);">
+    <img src="https://img.shields.io/badge/davinci-UEFI-7c3aed?logo=xiaomi&amp;style=for-the-badge&amp;labelColor=111827" alt="davinci UEFI logo" width="380" style="border-radius:16px;" />
+  </div>
 
-## Текущий этап
+  <h1>📱 davinci <span style="color:#7c3aed;">UEFI</span></h1>
+  <h3>EDK2 <b>×</b> rEFInd <b>×</b> SM7150</h3>
+  <p><em>Experimental UEFI firmware &amp; boot menu for Xiaomi Mi 9T / Redmi K20</em></p>
 
-GitHub Actions собирает **rEFInd 0.14.2 для AArch64 (AA64)** и формирует:
+</div>
 
-- `refind_aa64.efi` — сам UEFI-приложение;
-- `refind-davinci-esp.zip` — дерево `EFI/BOOT/BOOTAA64.EFI`,
-  `EFI/refind/refind_aa64.efi`, иконки и `refind.conf`;
-- `esp.img` — FAT32-образ ESP для проверки;
-- `SHA256SUMS` — контрольные суммы артефактов.
+<p align="center">
+  <img src="https://img.shields.io/badge/status-experimental-f59e0b?style=flat-square" alt="Experimental" />
+  <img src="https://github.com/flinchiks6/davinci-uefi/actions/workflows/build-refind.yml/badge.svg" alt="GitHub Actions" />
+  <img src="https://img.shields.io/badge/AArch64-64--bit-2563eb?style=flat-square" alt="AArch64" />
+  <img src="https://img.shields.io/badge/Linux-target-165036?logo=linux&amp;style=flat-square" alt="Linux target" />
+  <img src="https://img.shields.io/badge/Android-future-3DDC84?logo=android&amp;style=flat-square" alt="Android future" />
+</p>
 
-Workflow: [.github/workflows/build-refind.yml](.github/workflows/build-refind.yml).
-Сборка использует pinned-исходники rEFInd 0.14.2 и GNU-EFI 3.0.18.
-Запустить вручную можно через **Actions → Build rEFInd (AArch64 / davinci) → Run workflow**.
-Готовый ZIP artifact называется `refind-davinci-aa64`; извлекайте его содержимое
-в корень ESP (в ZIP уже лежит каталог `EFI`, отдельный `esp/` не нужен).
-Последняя подтверждённая сборка: [GitHub Actions run 51829928253](https://github.com/flinchiks6/davinci-uefi/actions/runs/51829928253).
+## 💠 О проекте
 
-> Важно: это ещё не готовая прошивка для телефона. rEFInd — UEFI-приложение,
-> которое запускается поверх работающего EDK2/UEFI. Сначала нужно собрать и
-> безопасно протестировать UEFI для davinci через `fastboot boot`.
-> CI не изменяет `BootOrder` телефона. `default_selection` пока закомментирован,
-> пока не добавлен реальный device-specific Linux entry.
+**davinci-uefi** — экспериментальный порт **EDK2 + rEFInd** для
+**Xiaomi Mi 9T / Redmi K20** (`davinci`, Snapdragon 730 / SM7150).
 
-## Цели по ОС
+Цель — безопасно собрать UEFI для телефона и добавить меню выбора
+**Linux + Android**. Windows on ARM остаётся поздней целью.
 
-- **Linux** — основная цель: AArch64 kernel с EFI stub, initramfs и davinci
-  device tree; rEFInd будет меню выбора и загрузчиком.
-- **Android** — возможен мультибут, но Android на davinci не является UEFI
-  `.efi`. Нужен отдельный device-specific UEFI shim или выбор через vendor
-  bootloader. Просто добавить Android boot image в rEFInd нельзя.
-- **Windows on ARM** — stretch goal; требует совместимой WoA-установки и
-  драйверов для SM7150. Пока не реализовано.
+> **Статус: experimental.** Это не готовая прошивка и не гарантированный
+> мультибут. Сначала нужно собрать EDK2 для davinci и проверить его через
+> `fastboot boot` в RAM.
 
-## Безопасность тестирования
+## 🧩 Что внутри
 
-Не прошивайте телефон постоянной UEFI прошивкой на первом этапе. Используйте
-разблокированный bootloader и `fastboot boot` в RAM: после перезагрузки телефон
-вернётся к Android. Не записывайте в storage до успешного теста и резервного
-копирования данных.
+| Слой | Инструмент | Статус |
+|---|---|---|
+| 🧠 Firmware | EDK2 для SM7150 | Следующий этап |
+| 📟 Boot menu | rEFInd 0.14.2 / AA64 | CI-сборка работает |
+| 💿 ESP | ZIP + FAT32 image | Артефакты в Actions |
+| 🐧 Linux | AArch64 EFI stub + device tree | Цель |
+| 🤖 Android | Vendor boot chain / UEFI shim | Отдельный этап |
+| 🪟 Windows on ARM | WoA + device drivers | Stretch goal |
 
-Подробности и дорожная карта: [PLAN.md](PLAN.md).
+## 🚀 Текущий CI-эксперимент
+
+GitHub Actions собирает **rEFInd 0.14.2 для AArch64** из pinned-исходников
+rEFInd и GNU-EFI 3.0.18 и формирует:
+
+- `refind_aa64.efi` — UEFI application;
+- `refind-davinci-esp.zip` — готовое дерево ESP;
+- `esp.img` — FAT32-образ для проверки;
+- `SHA256SUMS` — контрольные суммы.
+
+Artifact: **`refind-davinci-aa64`**. Извлекайте ZIP в корень ESP:
+внутри уже есть каталог `EFI`, отдельный `esp/` не нужен.
+
+[Workflow](.github/workflows/build-refind.yml) ·
+[Actions](https://github.com/flinchiks6/davinci-uefi/actions) ·
+[Подробный план](PLAN.md)
+
+## 🗺️ Дорожная карта
+
+1. **Recon** — устройство, SoC, существующие порты и ограничения.
+2. **EDK2** — собрать firmware для davinci.
+3. **Fastboot test** — загрузить UEFI в RAM без записи в storage.
+4. **Display + touch** — проверить вывод и ввод.
+5. **rEFInd** — проверить `.efi` на устройстве и настроить boot option.
+6. **Optional install** — постоянная установка или интеграция с `edk2-msm`.
+
+## ⚠️ Безопасность
+
+Не записывайте UEFI в постоянную прошивку на первом этапе. Используйте
+разблокированный bootloader и `fastboot boot`: после перезагрузки телефон
+вернётся к Android. Сделайте резервную копию данных перед любыми изменениями
+storage.
+
+`CI не меняет BootOrder`. `default_selection` пока закомментирован, пока не
+появится реальный device-specific Linux entry.
