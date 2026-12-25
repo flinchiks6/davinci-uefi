@@ -131,7 +131,7 @@ def patch_simpleinit(source: Path) -> None:
 \t\t\t.desc="rEFInd",
 \t\t\t.save=false,.replace=false,
 \t\t\t.show=true,.enabled=true
-\t\t},.args=EXTRA_EFI_FV_GUID("$guid")}
+\t\t},.args=EXTRA_EFI_FV_GUID("$guid")
 \t},{
 \t\t.valid=true,
 \t\t.cfg={
