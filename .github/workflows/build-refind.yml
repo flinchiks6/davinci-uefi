@@ -31,8 +31,14 @@ jobs:
           bash ./scripts/build-refind.sh > build-output.log 2>&1
           rc=$?
           if [ "$rc" -ne 0 ]; then
-            echo "::error::Build failed with exit code $rc; last build log lines follow"
-            tail -40 build-output.log | sed -e 's/\r//g' -e 's/^/::error::/'
+            echo "::error::Build failed with exit code $rc; error log lines follow"
+            grep -E -i 'error|fatal|no such|undefined|failed|not found|no rule' \
+              build-output.log | grep -v -- '-Werror' > /tmp/refind-error-lines || true
+            if [ -s /tmp/refind-error-lines ]; then
+              head -10 /tmp/refind-error-lines | sed -e 's/\r//g' -e 's/^/::error::/'
+            else
+              tail -10 build-output.log | sed -e 's/\r//g' -e 's/^/::error::/'
+            fi
             exit "$rc"
           fi
           cat build-output.log
