@@ -6,8 +6,11 @@ on:
     paths:
       - ".github/workflows/build-davinci.yml"
       - "scripts/build-davinci.sh"
+      - "scripts/build-refind.sh"
       - "scripts/integrate-refind.py"
       - "scripts/validate-boot-image.py"
+      - "refind.conf"
+      - "patches/refind-davinci-theme-and-power.patch"
   pull_request:
   workflow_dispatch:
 

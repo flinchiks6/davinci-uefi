@@ -79,7 +79,7 @@ if [[ "$(stat -c %s "$FD")" -ne $((0x700000)) ]]; then
 fi
 REFIND_INFO="not embedded"
 if [[ -n "$REFIND_OUTPUT" ]]; then
-    REFIND_INFO="embedded AA64 rEFInd; select rEFInd in SimpleInit Boot Menu"
+    REFIND_INFO="embedded AA64 rEFInd; Power=Enter and built-in gradient theme; select rEFInd in SimpleInit Boot Menu"
 fi
 cat > "$DIST/BUILD-INFO.txt" <<EOF
 Device: Xiaomi Mi 9T / Redmi K20 (davinci, SM7150)

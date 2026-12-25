@@ -28,11 +28,13 @@ REFIND_CONF_RELATIVE_PATH = "Platform/Xiaomi/sm7150/davinci-refind/refind.conf"
 FDF_MARKER = "// davinci rEFInd application (scripts/integrate-refind.py)"
 BOOT_MARKER = FDF_MARKER
 REFIND_CONF_CONTENT = """# Embedded davinci rEFInd configuration for a firmware-volume launch.
-# The FV has no ESP icons directory, so use text mode and do not scan for
-# loaders that are not present. Exit returns to the SimpleInit menu.
+# The theme and icons are generated inside refind_aa64.efi; no ESP assets are
+# required. Exit returns to the SimpleInit menu. If graphics are unavailable,
+# InitScreen automatically retains a plain text fallback.
 timeout 0
 scanfor manual
-textonly true
+textonly false
+hideui banner
 showtools about,exit
 """
 
